@@ -30,8 +30,8 @@ jobs:
         id: head
         run: |
           set -e
-          # build.sh works in this clone too (its history only: the files come when the trial build needs them)
-          git clone -q --filter=blob:none --no-checkout https://github.com/f3bandit/EdoTensei_Main_MiSTer.git .cache/Main_MiSTer
+          # build.sh works in this clone too (a whole one: git apply --3way needs the files' old versions there)
+          git clone -q --no-checkout https://github.com/f3bandit/EdoTensei_Main_MiSTer.git .cache/Main_MiSTer
           head=$(git -C .cache/Main_MiSTer log -1 --format=%H --perl-regexp --author='^(?!.*<4943324\+f3bandit@users\.noreply\.github\.com>)' origin/master)
           [ -n "$head" ] || { echo "no MiSTer-devel commit found in Edo Tensei's Main" >&2; exit 1; }
           base=$(cat UPSTREAM)
