@@ -1,5 +1,7 @@
-# Main watch: once a day, whether MiSTer's Main (MiSTer-devel/Main_MiSTer) has moved past the commit corehost is built
-# on (UPSTREAM). If it has: a trial build of the new Main with the Super MemCard / Coreshell shim and corehost.patch
+# Main watch: once a day, whether MiSTer's Main has moved past the commit corehost is built on (UPSTREAM). MiSTer's Main
+# comes through Edo Tensei (f3bandit/EdoTensei_Main_MiSTer, which merges MiSTer-devel's Main_MiSTer every day): "Main's
+# head" is the newest MiSTer-devel commit it has taken in, never Edo Tensei's own commits (README, its workflow).
+# If it has: a trial build of the new Main with the Super MemCard / Coreshell shim and corehost.patch
 # (build.sh, ARM), and one issue here (label main-watch) with the result, the conflicting files if any, and the new
 # commits marked where they touch corehost's files or the display. A kernel change that comes with a matching Main shows
 # up here and in kernel-watch. Closed once UPSTREAM catches up. It never changes or pushes anything.
@@ -27,7 +29,11 @@ jobs:
       - name: Has Main moved?
         id: head
         run: |
-          head=$(git ls-remote https://github.com/MiSTer-devel/Main_MiSTer refs/heads/master | cut -f1)
+          set -e
+          # build.sh works in this clone too (its history only: the files come when the trial build needs them)
+          git clone -q --filter=blob:none --no-checkout https://github.com/f3bandit/EdoTensei_Main_MiSTer.git .cache/Main_MiSTer
+          head=$(git -C .cache/Main_MiSTer log -1 --format=%H --perl-regexp --author='^(?!.*<4943324\+f3bandit@users\.noreply\.github\.com>)' origin/master)
+          [ -n "$head" ] || { echo "no MiSTer-devel commit found in Edo Tensei's Main" >&2; exit 1; }
           base=$(cat UPSTREAM)
           echo "Main: $head, corehost on: $base"
           echo "head=$head" >> "$GITHUB_OUTPUT"
