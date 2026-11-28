@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
 # Copyright 2026 f3bandit
 # SPDX-License-Identifier: Apache-2.0
-"""Kernel watch: what MiSTer's Linux kernel (MiSTer-devel/Linux-Kernel_MiSTer) changed since the one corehost and
-Coreshell were last checked against (the file KERNEL), sorted by what it can break for a frontend.
+"""Kernel watch: what MiSTer's Linux kernel changed since the one corehost and Coreshell were last checked against (the
+file KERNEL), sorted by what it can break for a frontend. The kernel comes through Edo Tensei
+(f3bandit/EdoTensei_Linux-Kernel_MiSTer, which merges MiSTer-devel's Linux-Kernel_MiSTer every day): its head is the
+newest MiSTer-devel commit there, never Edo Tensei's own commits (README, its workflow).
 
 A new kernel reaches a MiSTer only when a new MiSTer Linux is released, so this warns before that: the framebuffer
 driver (where the screen is and what shape it has), the kernel options Coreshell needs (uinput, the framebuffer,
 Bluetooth...), input, USB, Wi-Fi/Bluetooth and the rest. It changes nothing.
 
-  kernel_watch.py --repo DIR --branch NAME [--baseline KERNEL] [--report out.md] [--state out.json]
-    --repo    a clone of Linux-Kernel_MiSTer (blobless is enough) with origin/<branch> and the baseline commit
-    --branch  the kernel repository's default branch now (MiSTer-vX.Y)
+  kernel_watch.py --repo DIR --branch NAME [--upstream-branch NAME] [--baseline KERNEL] [--report out.md] [--state out.json]
+    --repo    a clone of EdoTensei_Linux-Kernel_MiSTer (blobless is enough) with origin/<branch> and the baseline commit
+    --branch  its default branch now (MiSTer-vX.Y)
+    --upstream-branch  MiSTer-devel's default branch now: another one is a new kernel line Edo Tensei hasn't taken in
 Exit 0 always; the state's "level" says how much it matters: act, look, info or none.
 """
 import argparse, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO_URL = "https://github.com/MiSTer-devel/Linux-Kernel_MiSTer"
+REPO_URL = "https://github.com/f3bandit/EdoTensei_Linux-Kernel_MiSTer"   # MiSTer-devel's kernel, through Edo Tensei
+EDO_AUTHOR = "4943324+f3bandit@users.noreply.github.com"                # Edo Tensei's own commits: left out
 FB = "drivers/video/fbdev/MiSTer_fb.c"
 DEFCONFIG = "arch/arm/configs/MiSTer_defconfig"
 
@@ -99,8 +103,13 @@ def fb_facts(text):
     m = re.search(r"smem_start\s*=\s*([^;]+);", text)
     return {"present": True, "params": params, "smem_start": " ".join(m.group(1).split()) if m else None}
 
+def upstream_head(repo, branch):
+    """The newest MiSTer-devel commit on Edo Tensei's branch (its own commits, all f3bandit's, left out)."""
+    return git(repo, "log", "-1", "--format=%H", "--perl-regexp",
+               "--author=^(?!.*<%s>)" % re.escape(EDO_AUTHOR), "origin/" + branch).strip()
+
 def analyse(repo, branch, base):
-    head = git(repo, "rev-parse", "origin/" + branch).strip()
+    head = upstream_head(repo, branch)
     res = {"branch": branch, "head": head, "base_branch": base["branch"], "base": base["commit"],
            "new_line": branch != base["branch"], "commits": [], "groups": {}, "config": [], "fb": {}, "level": "none"}
     if head == base["commit"]:
@@ -142,6 +151,11 @@ def report(res):
     L = []
     w = L.append
     link = lambda sha, short=None: "[`%s`](%s/commit/%s)" % (short or sha[:7], REPO_URL, sha)
+    if res.get("edo_behind"):
+        w("**MiSTer-devel's kernel has moved to a new line: `%s`, and Edo Tensei is still on `%s`.** Bring `%s` into "
+          "[EdoTensei_Linux-Kernel_MiSTer](%s) (and its upstream-sync workflow's branch); until then this watch only "
+          "sees `%s`." % (res["upstream_branch"], res["branch"], res["upstream_branch"], REPO_URL, res["branch"]))
+        w("")
     if res["head"] == res["base"]:
         w("MiSTer's kernel is where it was checked: %s on `%s`. Nothing to do." % (link(res["base"]), res["branch"]))
         return "\n".join(L) + "\n"
@@ -152,7 +166,7 @@ def report(res):
         w("**MiSTer's kernel has moved to a new line: `%s`** (checked against `%s`). A new Linux version means new "
           "drivers throughout; the next MiSTer Linux will be built on it." % (res["branch"], res["base_branch"]))
         w("")
-    w("Linux-Kernel_MiSTer is at %s on `%s`; corehost and Coreshell were checked against %s (`KERNEL`). %d commit(s). %s"
+    w("MiSTer's kernel (through Edo Tensei) is at %s on `%s`; corehost and Coreshell were checked against %s (`KERNEL`). %d commit(s). %s"
       % (link(res["head"]), res["branch"], link(res["base"]), len(res["commits"]), verdict))
     w("")
     fb = res["fb"]
@@ -216,18 +230,23 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
     ap.add_argument("--branch", required=True)
+    ap.add_argument("--upstream-branch", default="")
     ap.add_argument("--baseline", default=os.path.join(os.path.dirname(HERE), "KERNEL"))
     ap.add_argument("--report")
     ap.add_argument("--state")
     a = ap.parse_args()
     res = analyse(a.repo, a.branch, read_baseline(a.baseline))
+    res["edo_behind"] = bool(a.upstream_branch) and a.upstream_branch != a.branch
+    if res["edo_behind"]:
+        res["upstream_branch"] = a.upstream_branch
+        res["level"] = "act"
     text = report(res)
     if a.report:
         with open(a.report, "w") as f: f.write(text)
     else:
         sys.stdout.write(text)
     if a.state:
-        slim = {k: res[k] for k in ("branch", "head", "base_branch", "base", "new_line", "level")}
+        slim = {k: res[k] for k in ("branch", "head", "base_branch", "base", "new_line", "level", "edo_behind")}
         slim["commits"] = len(res["commits"])
         with open(a.state, "w") as f: json.dump(slim, f, indent=1)
     return 0

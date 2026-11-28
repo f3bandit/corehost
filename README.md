@@ -16,7 +16,8 @@ the screen. Ask it yourself: `infinite_tsukuyomi` on its socket.*
 *不死転生 (Fushi Tensei), Orochimaru's reincarnation: corehost doesn't rewrite MiSTer's Main, it lives on inside it,
 and moves into each new Main_MiSTer release. Ask it yourself: `fushi_tensei` on its socket.*
 
-corehost is [Main_MiSTer](https://github.com/MiSTer-devel/Main_MiSTer) as it is upstream (every core, every
+corehost is [Main_MiSTer](https://github.com/MiSTer-devel/Main_MiSTer) as it is upstream, taken through Edo Tensei's
+[EdoTensei_Main_MiSTer](https://github.com/f3bandit/EdoTensei_Main_MiSTer) (every core, every
 system's loading code, CD and disk emulation, the scaler, input, saves), with a local API a frontend (Phosphor,
 Console Mode, any other) drives instead of MiSTer's OSD:
 
@@ -127,14 +128,18 @@ Main_MiSTer at the commit in `UPSTREAM`, the Super MemCard / Coreshell shim, the
 ## Watching upstream
 
 Two daily workflows here open an issue as soon as MiSTer changes something corehost depends on, so the fix is ready
-before Update All can install the change:
+before Update All can install the change. Both read MiSTer's code through Edo Tensei
+([EdoTensei_Main_MiSTer](https://github.com/f3bandit/EdoTensei_Main_MiSTer) and
+[EdoTensei_Linux-Kernel_MiSTer](https://github.com/f3bandit/EdoTensei_Linux-Kernel_MiSTer), which merge MiSTer-devel's
+repositories every day), only MiSTer-devel's commits, never Edo Tensei's own:
 
 - **Main watch** (`main-watch.yml`): Main_MiSTer moved past `UPSTREAM`. It tries the shim and corehost.patch on the
   new Main and builds it for ARM, then reports *builds*, *conflicts* (with the files) or *doesn't apply*. Commits that
   touch corehost's files or the display are marked.
 - **Kernel watch** (`kernel-watch.yml`): MiSTer's kernel (Linux-Kernel_MiSTer) moved past `KERNEL`. It reports
   changes to the framebuffer driver (screen address, parameters, code), the kernel options frontends rely on (uinput,
-  the framebuffer, Bluetooth...), a move to a new kernel line, then input, USB, Wi-Fi/Bluetooth and the rest.
+  the framebuffer, Bluetooth...), a move to a new kernel line (also one MiSTer-devel has moved to and Edo Tensei hasn't
+  taken in yet), then input, USB, Wi-Fi/Bluetooth and the rest.
 
 Each issue closes by itself once `UPSTREAM` or `KERNEL` is moved forward. Neither workflow changes or pushes anything.
 Coreshell's kernel check on the MiSTer is the safety net for anything that gets through.
@@ -158,7 +163,7 @@ that on your own MiSTer:
 
    ```
    git clone --filter=blob:none --no-checkout --shallow-since=<a date before KERNEL's commit> \
-       --branch <KERNEL's branch> https://github.com/MiSTer-devel/Linux-Kernel_MiSTer kernel
+       --branch <KERNEL's branch> https://github.com/f3bandit/EdoTensei_Linux-Kernel_MiSTer kernel
    python3 tools/kernel_watch.py --repo kernel --branch <that branch> --report report.md --state state.json
    ```
 2. **Run it.** Copy `out/MiSTer_corehost` to `/media/fat/` and choose it the stock way, with `main=MiSTer_corehost`

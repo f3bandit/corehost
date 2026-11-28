@@ -26,7 +26,11 @@ done
 shim=$(cd "$(dirname "$shim")" && pwd)/$(basename "$shim")   # (the patches are applied from Main's work folder)
 command -v arm-none-linux-gnueabihf-gcc >/dev/null || { echo "the ARM toolchain isn't on PATH" >&2; exit 1; }
 
-[ -d "$src/.git" ] || git clone -q https://github.com/MiSTer-devel/Main_MiSTer.git "$src"
+# MiSTer's Main through Edo Tensei (f3bandit/EdoTensei_Main_MiSTer: MiSTer-devel's Main_MiSTer, merged in every day;
+# the same commits, so UPSTREAM is a MiSTer-devel commit found there)
+url=https://github.com/f3bandit/EdoTensei_Main_MiSTer.git
+[ -d "$src/.git" ] || git clone -q "$url" "$src"
+git -C "$src" remote set-url origin "$url"   # (a clone made before the switch)
 work="$here/.cache/work"
 rm -rf "$work"
 git -C "$src" fetch -q origin
