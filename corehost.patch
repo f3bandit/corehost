@@ -95,10 +95,10 @@ index 0404577..a10c79a 100644
  void cheats_add_arcade(const char *name, const char *cheatData, int cheatSize);
 diff --git a/corehost.cpp b/corehost.cpp
 new file mode 100644
-index 0000000..7a841d8
+index 0000000..e34d3fa
 --- /dev/null
 +++ b/corehost.cpp
-@@ -0,0 +1,1008 @@
+@@ -0,0 +1,1088 @@
 +// corehost: Coreshell's engine, MiSTer's Main with the frontend in charge of the screen and the controllers.
 +//
 +// Codenames: Coreshell is Kugutsu no Jutsu (傀儡の術, the puppet technique: every stock core on its strings), corehost is
@@ -137,6 +137,10 @@ index 0000000..7a841d8
 +//                            {"event":"script_done","status":N} and the frontend has the screen again (docs/stock-behaviour.md)
 +//   display                  the kernel's framebuffer checked as Main uses it: usable, or why not (a frontend is
 +//                            refused the screen then, and MiSTer's OSD stays: never a black screen)
++//   buttons                  the running core's buttons (its J line, or the .mra's <buttons names>): names, and which
++//                            open its test menu ("test": Test, Advance, Diagnostic) or are only called Service ("service")
++//   press N [MS]             hold the core's button N on player 1 for MS ms (default 400, at most 5000): a frontend's
++//                            Service menu, as a cabinet's Test switch is pressed
 +// Each command here calls the function Main's own menu calls: nothing is written twice.
 +//
 +// SPDX-License-Identifier: GPL-3.0-or-later
@@ -264,6 +268,30 @@ index 0000000..7a841d8
 +		for (char *c = disp_cs; *c; c++) if (*c < 'a' || *c > 'z') { *c = 0; break; }
 +	}
 +	return disp_ok = disp_why[0] ? 0 : 1;
++}
++
++// a core button held for the frontend (press N MS): input.cpp ORs it into the player's buttons every loop
++static struct { int player; uint32_t mask; unsigned long until; } jhold;
++static int jhold_seen;              // input.cpp asks each loop: this Main has the hook (a linked Main may not)
++uint32_t corehost_joy_extra(int player)
++{
++	jhold_seen = 1;
++	if (!jhold.mask) return 0;
++	if (CheckTimer(jhold.until)) { jhold.mask = 0; return 0; }
++	return player == jhold.player ? jhold.mask : 0;
++}
++
++// a button that opens a game's test menu (2), or one only called Service (1), by its name (MRAs and cores name
++// them their own way: "Test", "Advance" (Williams), "Test Advance" (Qix), "Diagnostic"; "Service Credit" is a coin)
++static int service_name(const char *n)
++{
++	char l[64];
++	int k = 0;
++	for (; n[k] && k < 63; k++) l[k] = (n[k] >= 'A' && n[k] <= 'Z') ? n[k] + 32 : n[k];
++	l[k] = 0;
++	if (strstr(l, "coin") || strstr(l, "credit") || strstr(l, "slew") || strstr(l, "next")) return 0;
++	if (strstr(l, "test") || strstr(l, "advance") || strstr(l, "diagnos")) return 2;
++	return strstr(l, "service") ? 1 : 0;
 +}
 +
 +static void send_line(int i, const char *s);
@@ -432,11 +460,21 @@ index 0000000..7a841d8
 +	ingame_end(i);
 +}
 +
++// the game running: the file loaded into the core, or (an arcade game) the .mra it was started from, which is the game
++// itself (Main started from it: its path is the core's, user_io_init); an .mgl only until its file is loaded
++static const char *running_file(void)
++{
++	if (cur_file[0] || is_menu()) return cur_file;
++	const char *x = get_rbf_path();
++	size_t l = x ? strlen(x) : 0;
++	return l > 4 && !strcasecmp(x + l - 4, ".mra") ? x : cur_file;
++}
++
 +static void status_line(char *out, size_t n)
 +{
 +	char core[128], file[2100];
 +	json_str(core, sizeof(core), user_io_get_core_name());
-+	json_str(file, sizeof(file), cur_file);
++	json_str(file, sizeof(file), running_file());
 +	snprintf(out, n, "{\"ok\":true,\"core\":\"%s\",\"menu\":%s,\"osd\":%s,\"fb\":%s,\"owner\":\"%s\",\"sheet\":%s,\"file\":\"%s\"}",
 +		core, is_menu() ? "true" : "false", user_io_osd_is_visible() ? "true" : "false",
 +		video_fb_state() ? "true" : "false", owner >= 0 ? "frontend" : "main", sheet_client >= 0 ? "true" : "false", file);
@@ -458,7 +496,7 @@ index 0000000..7a841d8
 +static int core_reset(void)
 +{
 +	const char *named = NULL;
-+	for (int n = 1; ; n++)
++	for (int n = 2; ; n++)          // (Main's menu starts at item 2: item 1, the core-wide field, is often empty)
 +	{
 +		if (!user_io_get_confstr(n)) break;
 +		const char *p = conf_entry(n);
@@ -579,9 +617,12 @@ index 0000000..7a841d8
 +		if (is_menu()) { send_line(i, "{\"ok\":false,\"error\":\"no game is running\"}"); return; }
 +		static char t[16384];
 +		int k = snprintf(t, sizeof(t), "{\"ok\":true,\"core\":\"%s\",\"lines\":[", user_io_get_core_name());
++		// (item 1 is the core-wide field, often empty: "SXB;;-;O[2:1],..." as most arcade cores have it; Main's menu
++		// starts at item 2, so an empty one here is "" and the lines go on, as Main reads them)
 +		for (int n = 0; k < (int)sizeof(t) - 600; n++)
 +		{
 +			char *p = user_io_get_confstr(n);
++			if (!p && n == 1) p = (char *)"";
 +			if (!p) break;
 +			k += snprintf(t + k, sizeof(t) - k, "%s\"", n ? "," : "");
 +			for (const char *c = p; *c && k < (int)sizeof(t) - 520; c++)
@@ -593,7 +634,7 @@ index 0000000..7a841d8
 +		}
 +		// each line as the OSD shows it: '.' shown, 'h' hidden, 'd' disabled (the core's OSD mask, menu_conf_state)
 +		k += snprintf(t + k, sizeof(t) - k, "],\"state\":\"");
-+		for (int n = 0; k < (int)sizeof(t) - 4 && user_io_get_confstr(n); n++) t[k++] = n ? menu_conf_state(n) : '.';
++		for (int n = 0; k < (int)sizeof(t) - 4 && (n == 1 || user_io_get_confstr(n)); n++) t[k++] = n ? menu_conf_state(n) : '.';
 +		snprintf(t + k, sizeof(t) - k, "\"}");
 +		send_line(i, t);
 +	}
@@ -621,6 +662,45 @@ index 0000000..7a841d8
 +		if (!p || !p[0] || !strchr("TRtr", p[0]) || menu_status_action(p) < 0)
 +			send_line(i, "{\"ok\":false,\"error\":\"not a trigger or reset line\"}");
 +		else send_line(i, "{\"ok\":true}");
++	}
++	else if (!strcmp(line, "buttons"))
++	{
++		if (is_menu()) { send_line(i, "{\"ok\":false,\"error\":\"no game is running\"}"); return; }
++		parse_buttons();
++		static char t[4096];
++		int k = snprintf(t, sizeof(t), "{\"ok\":true,\"names\":[");
++		for (int b = 0; b < joy_bcount && k < (int)sizeof(t) - 200; b++)
++		{
++			k += snprintf(t + k, sizeof(t) - k, b ? ",\"" : "\"");
++			for (const char *c = joy_bnames[b]; *c && k < (int)sizeof(t) - 100; c++)
++			{
++				if (*c == '"' || *c == '\\') t[k++] = '\\';
++				t[k++] = (*c >= 32 && *c < 127) ? *c : ' ';
++			}
++			t[k++] = '"';
++		}
++		for (int kind = 2; kind >= 1; kind--)
++		{
++			k += snprintf(t + k, sizeof(t) - k, kind == 2 ? "],\"test\":[" : "],\"service\":[");
++			for (int b = 0, f = 1; b < joy_bcount && k < (int)sizeof(t) - 20; b++)
++				if (service_name(joy_bnames[b]) == kind) { k += snprintf(t + k, sizeof(t) - k, f ? "%d" : ",%d", b); f = 0; }
++		}
++		snprintf(t + k, sizeof(t) - k, "],\"press\":%s}", jhold_seen ? "true" : "false");
++		send_line(i, t);
++	}
++	else if (!strncmp(line, "press ", 6))
++	{
++		int b = -1, ms = 400;
++		sscanf(line + 6, "%d %d", &b, &ms);
++		if (is_menu()) { send_line(i, "{\"ok\":false,\"error\":\"no game is running\"}"); return; }
++		if (!jhold_seen) { send_line(i, "{\"ok\":false,\"error\":\"this Main can't press a button\"}"); return; }
++		if (b < 0 || b >= 28) { send_line(i, "{\"ok\":false,\"error\":\"press N [MS]: N is the core's button\"}"); return; }
++		if (ms < 50) ms = 50;
++		if (ms > 5000) ms = 5000;
++		jhold.player = 0;
++		jhold.mask = 1u << (4 + b);                      // (bits 0-3 the directions, then the core's buttons in order)
++		jhold.until = GetTimer(ms);
++		send_line(i, "{\"ok\":true}");
 +	}
 +	else if (!strcmp(line, "cheats") || !strcmp(line, "dips"))
 +	{
@@ -1235,7 +1315,7 @@ index 9e42672..45bbd5a 100644
  	const char *appname = exe ? exe : getappname();
  	printf("restarting to %s\n", appname);
 diff --git a/input.cpp b/input.cpp
-index fee516c..0986911 100644
+index adf4cf0..feddea8 100644
 --- a/input.cpp
 +++ b/input.cpp
 @@ -19,6 +19,7 @@
@@ -1261,6 +1341,17 @@ index fee516c..0986911 100644
  		{
  			switch (mask)
  			{
+@@ -6377,8 +6384,9 @@ int input_poll(int getchar)
+ 	uint32_t joy_mask[NUMPLAYERS];
+ 	uint32_t autofire_mask[NUMPLAYERS];
+ 
++	uint32_t corehost_joy_extra(int player);
+ 	for (int i = 0; i < NUMPLAYERS; i++) {
+-		joy_mask[i] = build_joy_mask(i);
++		joy_mask[i] = build_joy_mask(i) | corehost_joy_extra(i);   // corehost: a button the frontend presses (press N MS)
+ 		autofire_mask[i] = build_autofire_mask(i);
+ 	}
+ 
 diff --git a/main.cpp b/main.cpp
 index 0e617b2..a9e0606 100644
 --- a/main.cpp
@@ -1282,7 +1373,7 @@ index 0e617b2..a9e0606 100644
  #endif
  	return 0;
 diff --git a/menu.cpp b/menu.cpp
-index b261fa8..57063af 100644
+index 0dcaf21..a35d2e0 100644
 --- a/menu.cpp
 +++ b/menu.cpp
 @@ -71,6 +71,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
@@ -1296,7 +1387,7 @@ index b261fa8..57063af 100644
  
  static void progress_boxes(char *out, int boxes, int value, int max);
  
-@@ -293,6 +297,7 @@ enum
+@@ -300,6 +304,7 @@ enum
  	MENU_SYSTEM_SUB_JOYPAD_RESET,
  	MENU_SYSTEM_SUB_SCRIPTS,
  	MENU_SYSTEM_SUB_HELP,
@@ -1304,7 +1395,7 @@ index b261fa8..57063af 100644
  	MENU_SYSTEM_SUB_REBOOT,
  	MENU_SYSTEM_SUB_EXIT
  };
-@@ -1280,6 +1285,227 @@ static void joymap_system_return(int system_sub, int core_sub)
+@@ -1287,6 +1292,227 @@ static void joymap_system_return(int system_sub, int core_sub)
  	menusub = is_menu() ? system_sub : core_sub;
  }
  
@@ -1532,7 +1623,7 @@ index b261fa8..57063af 100644
  void HandleUI(void)
  {
  	PROFILE_FUNCTION();
-@@ -1461,9 +1687,12 @@ void HandleUI(void)
+@@ -1468,9 +1694,12 @@ void HandleUI(void)
  	}
  	else
  	{
@@ -1547,7 +1638,7 @@ index b261fa8..57063af 100644
  	int map_hold_action = poll_map_hold_action();
  	if (map_hold_action) c = 0;
  
-@@ -1564,6 +1793,41 @@ void HandleUI(void)
+@@ -1571,6 +1800,41 @@ void HandleUI(void)
  		}
  	}
  
@@ -1589,7 +1680,7 @@ index b261fa8..57063af 100644
  	//prevent OSD control while script is executing on framebuffer
  	if ((!video_fb_state() || video_chvt(0) != 2) && !select_ini)
  	{
-@@ -1841,7 +2105,7 @@ void HandleUI(void)
+@@ -1848,7 +2112,7 @@ void HandleUI(void)
  			menustate = MENU_UNLOCK1;
  			osd_code_entry[0] = 0;
  		}
@@ -1598,7 +1689,7 @@ index b261fa8..57063af 100644
  		{
  			OsdSetSize(16);
  			menusub = 0;
-@@ -2887,48 +3151,9 @@ void HandleUI(void)
+@@ -2894,48 +3158,9 @@ void HandleUI(void)
  						}
  						else if (((p[0] == 'T') || (p[0] == 'R') || (p[0] == 't') || (p[0] == 'r')) && select)
  						{
@@ -1650,7 +1741,7 @@ index b261fa8..57063af 100644
  						}
  					}
  					else if (recent)
-@@ -2977,6 +3202,7 @@ void HandleUI(void)
+@@ -2984,6 +3209,7 @@ void HandleUI(void)
  
  			if(!(selPath[0] && (is_atari5200() || (is_atari800() && (ioctl_index == 8 || ioctl_index == 9))))) MenuHide();
  			printf("File selected: %s\n", selPath);
@@ -1658,7 +1749,7 @@ index b261fa8..57063af 100644
  			memcpy(Selected_F[ioctl_index & 15], selPath, sizeof(Selected_F[ioctl_index & 15]));
  
  			if (mgl->done && selPath[0]) recent_update(SelectedDir, Selected_F[ioctl_index & 15], SelectedLabel, ioctl_index);
-@@ -3112,6 +3338,7 @@ void HandleUI(void)
+@@ -3121,6 +3347,7 @@ void HandleUI(void)
  			}
  			int image = d88_image;
  			d88_image = 0;
@@ -1666,7 +1757,7 @@ index b261fa8..57063af 100644
  
  			if (store_name)
  			{
-@@ -3256,6 +3483,15 @@ void HandleUI(void)
+@@ -3268,6 +3495,15 @@ void HandleUI(void)
  				MenuWrite(n++);
  				MenuWrite(n++, " Video processing          \x16", menusub==7);
  
@@ -1682,7 +1773,7 @@ index b261fa8..57063af 100644
  				if (audio_filter_en() >= 0)
  				{
  					MenuWrite(n++);
-@@ -3383,6 +3619,10 @@ void HandleUI(void)
+@@ -3395,6 +3631,10 @@ void HandleUI(void)
  				}
  				break;
  
@@ -1693,7 +1784,7 @@ index b261fa8..57063af 100644
  			case 9:
  				audio_set_filter_en(audio_filter_en() ? 0 : 1);
  				menustate = MENU_COMMON1;
-@@ -8151,7 +8391,19 @@ void HandleUI(void)
+@@ -8334,7 +8574,19 @@ void HandleUI(void)
  		OsdWrite(m++, " Reset joypad/mouse buttons", menusub == MENU_SYSTEM_SUB_JOYPAD_RESET);
  		OsdWrite(m++, " Scripts                   \x16", menusub == MENU_SYSTEM_SUB_SCRIPTS);
  		OsdWrite(m++, " Help                      \x16", menusub == MENU_SYSTEM_SUB_HELP);
@@ -1714,7 +1805,7 @@ index b261fa8..57063af 100644
  		cr = m;
  		OsdWrite(m++, " Reboot (hold \x16 cold reboot)", menusub == MENU_SYSTEM_SUB_REBOOT);
  		sysinfo_timer = 0;
-@@ -8246,6 +8498,10 @@ void HandleUI(void)
+@@ -8429,6 +8681,10 @@ void HandleUI(void)
  				}
  				break;
  
@@ -1725,7 +1816,7 @@ index b261fa8..57063af 100644
  			case MENU_SYSTEM_SUB_EXIT:
  				menustate = MENU_NONE1;
  				break;
-@@ -9337,6 +9593,7 @@ static void set_text(const char *message, unsigned char code)
+@@ -9520,6 +9776,7 @@ static void set_text(const char *message, unsigned char code)
  
  void InfoMessage(const char *message, int timeout, const char *title)
  {
@@ -1733,7 +1824,7 @@ index b261fa8..57063af 100644
  	if (menustate <= MENU_INFO)
  	{
  		if (menustate != MENU_INFO)
-@@ -9367,6 +9624,7 @@ int menu_present()
+@@ -9550,6 +9807,7 @@ int menu_present()
  
  void Info(const char *message, int timeout, int width, int height, int frame)
  {
@@ -1741,7 +1832,7 @@ index b261fa8..57063af 100644
  	if (menustate <= MENU_INFO)
  	{
  		OSD_PrintInfo(message, &width, &height, frame);
-@@ -9455,6 +9713,7 @@ static void progress_boxes(char *out, int boxes, int value, int max)
+@@ -9638,6 +9896,7 @@ static void progress_boxes(char *out, int boxes, int value, int max)
  void ProgressMessage(const char* title, const char* text, int current, int max)
  {
  	static int progress;
@@ -1946,7 +2037,7 @@ index ad5c0ff..dbc210a 100644
  
  #endif
 diff --git a/user_io.cpp b/user_io.cpp
-index 77ca920..5befe61 100644
+index e858ca5..cc33dc3 100644
 --- a/user_io.cpp
 +++ b/user_io.cpp
 @@ -42,6 +42,7 @@
@@ -1957,7 +2048,7 @@ index 77ca920..5befe61 100644
  
  sd_service_t sd_service = nullptr;
  void (*core_poll)() = nullptr;
-@@ -1271,6 +1272,9 @@ void user_io_init(const char *path, const char *xml)
+@@ -1360,6 +1361,9 @@ void user_io_init(const char *path, const char *xml)
  		SelectINI();
  	}
  
@@ -1967,7 +2058,7 @@ index 77ca920..5befe61 100644
  	cfg_parse();
  	cfg_print();
  	while (cfg.waitmount[0] && !is_menu())
-@@ -1284,7 +1288,7 @@ void user_io_init(const char *path, const char *xml)
+@@ -1373,7 +1377,7 @@ void user_io_init(const char *path, const char *xml)
  	}
  
  	const char *main = getFullPath(cfg.main);
@@ -1976,7 +2067,7 @@ index 77ca920..5befe61 100644
  	{
  		printf("Current exec is %s, core requires exec %s\n", getappname(), main);
  		app_restart(path, xml, main);
-@@ -1374,6 +1378,8 @@ void user_io_init(const char *path, const char *xml)
+@@ -1464,6 +1468,8 @@ void user_io_init(const char *path, const char *xml)
  					memset(cur_status, 0, sizeof(cur_status));
  				}
  
