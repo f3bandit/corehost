@@ -28,4 +28,24 @@ Ported in
   The frontend API is ported from Phosphor's Main (phosphor-main/phosphor.cpp, f3bandit, GPL-3.0), itself a fork of
   Main_MiSTer.
 
+Additional permission for Retro Remake and Taki Udon (GPLv3 section 7)
+  On top of the GPL, f3bandit grants Retro Remake (R2, the makers of the SuperStation One, MiSTer Pi and Console Mode)
+  and Taki Udon, together with Retro Remake's employees and contractors working on its products, a perpetual,
+  worldwide, royalty-free, non-exclusive, irrevocable licence to use, copy, modify, port, compile and distribute
+  every part of corehost that f3bandit holds the copyright to (his changes in corehost.patch, corehost.cpp and
+  corehost.h among them, the frontend API and its socket protocol, build.sh, tools/, docs/, and the Super MemCard /
+  Coreshell shim as corehost is built with it), in source or binary form, changed or not, in Console Mode and any
+  other Retro Remake product, on any terms they choose, under the name corehost or their own. They may keep their
+  version and their changes to that code closed source, and need not publish them.
+
+  The only condition: credit f3bandit for corehost somewhere in the product, for example in its credits or about
+  screen, its documentation or its release notes.
+
+  This covers f3bandit's copyright only. Main_MiSTer's code, by Sorgelig, the MiSTer devs and the authors its files
+  name, stays under the GPL whatever this says: a Main built from Main_MiSTer with this code in it is still a GPL
+  program, and whoever ships it must offer its source under the GPL. Code taken out of corehost and used without
+  Main_MiSTer's code (in a Main or frontend of Retro Remake's own, say) is covered by this permission alone.
+  It may not be sublicensed or transferred to anyone other than a successor to Retro Remake's business, and it
+  doesn't extend to forks of Console Mode made by third parties.
+
 corehost is not affiliated with or endorsed by the MiSTer project or any author credited above.

@@ -208,3 +208,7 @@ affiliated with or endorsed by the MiSTer project.
 
 The GPL covers corehost itself. Coreshell (Apache-2.0), the rest of Infinite Tsukuyomi and frontends only talk to
 corehost over its socket, so they keep their own licences; `tools/` are Apache-2.0 socket clients. Details: NOTICE.
+
+Retro Remake and Taki Udon have an additional permission (GPLv3 section 7, in NOTICE): they may use f3bandit's code
+in corehost on any terms, closed source included, as long as f3bandit is credited somewhere in the product.
+Main_MiSTer's own code stays GPL-3.0.
