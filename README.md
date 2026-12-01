@@ -61,6 +61,8 @@ as Phosphor's Main (`phosphor-main.sock`), so a frontend written for it only cha
 | `settings save` / `settings reset` | the core menu's Save settings / Reset settings, as MiSTer's OSD does them (its .CFG; an arcade's DIP switches and NVRAM): for a frontend's own core menu built from `confstr`, `opt` and `action` |
 | `cheats` / `cheat N` | the core's cheats as MiSTer's OSD lists them (name, on), and one switched on or off with the OSD's own toggle: a frontend's own Cheats screen |
 | `dips` / `dip I M` / `dips apply` | an arcade's DIP switches (name, choices, the one set), one set to choice M, and Reset and apply, as the OSD's DIP switches page does them |
+| `buttons` | the running core's buttons as its config string names them (an arcade game's `.mra` can rename them), which of them are Test and Service buttons, and whether `press` works: for a frontend's controls page and an arcade's Service menu |
+| `press N [MS]` | holds the core's button N (its place in `buttons`) on player 1 for MS milliseconds (400 if not given, 50 to 5000), as if pressed on a pad: an arcade's Test or Service button from the frontend's menu |
 | `screen frontend` / `screen main` | the menu core's screen: the frontend's framebuffer, or MiSTer's menu |
 | `sheet on` / `sheet off` | in a game, the menu button goes to the frontend (its in-game menu) |
 | `ingame on` / `ingame off` | the frontend's framebuffer over the running game, the controllers to the frontend |
@@ -72,10 +74,13 @@ as Phosphor's Main (`phosphor-main.sock`), so a frontend written for it only cha
 | `here <file.mgl>` | an MGL's options, file loads, mounts and resets on the running core, no reload |
 | `launch <path>` | an .rbf, .mra or .mgl |
 | `screenshot` | MiSTer's screenshot of the running game |
+| `display` | whether the framebuffer a frontend draws on is usable: its size, bits a pixel and address, why not if it isn't, and Coreshell's kernel state (`coreshell kernel check`) |
 | `infinite_tsukuyomi`, `fushi_tensei` | the jutsu: the core dreaming, and the Main corehost lives in |
 
 Events: `core` (a core loaded), `osd` (MiSTer's menu opened or closed), `menu_button`, `pad` (`{"b":"a","p":1}`:
-1 pressed, 0 released, 2 held), `ingame`, `file` (a file loaded or an image mounted), `info` (every OSD message).
+1 pressed, 0 released, 2 held), `ingame`, `file` (a file loaded or an image mounted), `info` (every OSD message),
+`display` (checked every 10 seconds: the framebuffer became usable or not, or Coreshell's kernel state changed, with
+why; when it stops being usable, MiSTer's OSD keeps the screen).
 
 Coreshell's handoff (the core's settings and INI settings in the launch's MGL, applied in memory, the user's .CFG
 and MiSTer.ini never written) is carried as in Phosphor's Main.
