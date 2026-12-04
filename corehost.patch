@@ -1287,9 +1287,9 @@ index 9e42672..45bbd5a 100644
 +	{
 +		char mp[1024];
 +		snprintf(mp, sizeof(mp), "%s/menu.rbf", getStorageDir(0));
-+		if (name[0] == '/' && !strcasecmp(name, mp)) name = "menu.rbf";
++		if (name && name[0] == '/' && !strcasecmp(name, mp)) name = "menu.rbf";
 +		snprintf(mp, sizeof(mp), "%s/menu.rbf", getRootDir());
-+		if (name[0] == '/' && !strcasecmp(name, mp)) name = "menu.rbf";
++		if (name && name[0] == '/' && !strcasecmp(name, mp)) name = "menu.rbf";
 +	}
  	smc_shim_leave_game();   // Super MemCard: the game's own save written first (its core saves when the OSD opens)
  	OsdDisable();
