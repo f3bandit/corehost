@@ -106,6 +106,15 @@ Phosphor's Main):
   jitters over it. The menu core stays 32-bit, and so do scripts' terminals and a CRT terminal. The frontend draws
   565 while `/sys/module/MiSTer_fb/parameters/mode` says so, and removes the file when it stops.
 
+### Fast file loading
+
+A core Coreshell launched with its fast-load patch (Coreshell's `corepatch/`, `/tmp/fastload.ok` naming the patched
+file) gets the data of its files (ROMs) through the HPS lightweight bridge instead of the GPIO handshake: about three
+times faster (an 8 MB SNES game, 6.2 s → 1.9 s). The core's own loader receives the same words, the same way. corehost
+uses the bridge only for that file, and only after the core shows on GPI 25 that it has the patch; any other core, or
+a patched core that doesn't answer, loads the usual way. Same code as Phosphor's Main (`user_io_file_tx_data`,
+`fpga_fastload_write`).
+
 ## Which Main runs
 
 corehost stands in for the Main MiSTer.ini names for the menu (`[MiSTer] main=`, or MiSTer). Every core that uses

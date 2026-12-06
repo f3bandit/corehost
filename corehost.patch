@@ -1,8 +1,8 @@
 diff --git a/cfg.cpp b/cfg.cpp
-index 31e9981..31d4ebe 100644
+index 986dec9..76e9363 100644
 --- a/cfg.cpp
 +++ b/cfg.cpp
-@@ -611,6 +611,31 @@ const char* cfg_get_label(uint8_t alt)
+@@ -612,6 +612,31 @@ const char* cfg_get_label(uint8_t alt)
  	return label;
  }
  
@@ -34,7 +34,7 @@ index 31e9981..31d4ebe 100644
  void cfg_parse()
  {
  	memset(&cfg, 0, sizeof(cfg));
-@@ -647,6 +672,7 @@ void cfg_parse()
+@@ -648,6 +673,7 @@ void cfg_parse()
  		// second pass to look for section without vrefresh
  		ini_parse(altcfg(), video_get_core_mode_name(0));
  	}
@@ -43,10 +43,10 @@ index 31e9981..31d4ebe 100644
  	if (strlen(cfg.vga_mode))
  	{
 diff --git a/cfg.h b/cfg.h
-index 70b56e7..0d59ece 100644
+index 8117011..fbbb17b 100644
 --- a/cfg.h
 +++ b/cfg.h
-@@ -142,4 +142,6 @@ struct yc_mode
+@@ -143,4 +143,6 @@ struct yc_mode
  
  void yc_parse(yc_mode *yc_table, int max);
  
@@ -1219,7 +1219,7 @@ index 0000000..d710cd1
 +int corehost_loading(const char *title, const char *text, int cur, int max);   // menu.cpp ProgressMessage: the frontend draws it
 +int corehost_saving(int on);                     // smc_shim.cpp leave_game: the frontend's Saving card
 diff --git a/fpga_io.cpp b/fpga_io.cpp
-index 9e42672..45bbd5a 100644
+index 018280d..3240223 100644
 --- a/fpga_io.cpp
 +++ b/fpga_io.cpp
 @@ -8,8 +8,11 @@
@@ -1294,7 +1294,67 @@ index 9e42672..45bbd5a 100644
  	smc_shim_leave_game();   // Super MemCard: the game's own save written first (its core saves when the OSD opens)
  	OsdDisable();
  	static char path[1024];
-@@ -617,6 +671,11 @@ char *getappname()
+@@ -537,6 +591,59 @@ void inline fpga_gpo_write(uint32_t value)
+ #define fpga_gpo_read() gpo_copy //readl((void*)(SOCFPGA_MGR_ADDRESS + 0x10))
+ #define fpga_gpi_read() (int)readl((void*)(SOCFPGA_MGR_ADDRESS + 0x14))
+ 
++// Fast file loading (Coreshell's fastload core patch): the data words of a file go to the core through the HPS
++// lightweight bridge instead of the GPIO handshake. Only for the core Coreshell patched (user_io.cpp checks it's the
++// one named in /tmp/fastload.ok) and only after the core answers on GPI 25: a stock core never sees a bridge access.
++#define FASTLOAD_MODE (1 << 21)   // GPO: fast mode
++#define FASTLOAD_IDLE (1 << 25)   // GPI: the patched core's block is on and has played everything sent
++static int fastload_follows(uint32_t gpo, int on)
++{
++	fpga_gpo_write(on ? gpo | FASTLOAD_MODE : gpo);
++	for (int i = 0; i < 1000; i++)
++	{
++		int gpi = fpga_gpi_read();
++		if (gpi < 0) return 0;
++		if (!!(gpi & FASTLOAD_IDLE) == on) return 1;
++	}
++	return 0;
++}
++
++uint32_t fpga_fastload_write(const uint8_t *buf, uint32_t len)
++{
++	static int answers = -1;   // this core (Main starts again for every core): -1 not asked yet, 0 no, 1 yes
++	uint32_t n = len & ~3u;
++	if (!n || !answers) return 0;
++	uint32_t gpo = fpga_gpo_read() & ~(1 << 17);   // strobe low (as fpga_spi leaves it)
++	// the block must follow GPO 21 both ways before the bridge is touched (the first time; then on is enough)
++	if (answers < 0 ? !fastload_follows(gpo, 1) || !fastload_follows(gpo, 0) || !fastload_follows(gpo, 1)
++	                : !fastload_follows(gpo, 1))
++	{
++		if (answers < 0) printf("fastload: the core doesn't answer, files go the usual way\n");
++		answers = 0;
++		fpga_gpo_write(gpo);
++		return 0;
++	}
++	answers = 1;
++	volatile uint32_t *lw = (volatile uint32_t *)(SOCFPGA_LWFPGASLAVES_ADDRESS);
++	for (uint32_t k = 0; k < n; k += 4)
++	{
++		uint32_t w;
++		memcpy(&w, buf + k, 4);
++		writel(w, (void*)lw);
++	}
++	__asm__ volatile("dsb" ::: "memory");   // every write answered: the last word is in the block
++	for (int i = 0; !(fpga_gpi_read() & FASTLOAD_IDLE); i++)
++	{
++		if (i > 2000000)   // seconds: the block stopped playing words to the core
++		{
++			printf("fastload: the core didn't take the last words\n");
++			break;
++		}
++	}
++	fpga_gpo_write(gpo);
++	return n;
++}
++
+ void fpga_core_write(uint32_t offset, uint32_t value)
+ {
+ 	if (offset <= 0x1FFFFF) writel(value, (void*)(SOCFPGA_LWFPGASLAVES_ADDRESS + (offset & ~3)));
+@@ -633,6 +740,11 @@ char *getappname()
  	sprintf(path, "/proc/%d/exe", getpid());
  	readlink(path, dest, PATH_MAX);
  
@@ -1306,7 +1366,7 @@ index 9e42672..45bbd5a 100644
  	return dest;
  }
  
-@@ -629,6 +688,7 @@ void app_restart(const char *path, const char *xml, const char *exe)
+@@ -645,6 +757,7 @@ void app_restart(const char *path, const char *xml, const char *exe)
  	input_uinp_destroy();
  
  	offload_stop();
@@ -1314,6 +1374,18 @@ index 9e42672..45bbd5a 100644
  
  	const char *appname = exe ? exe : getappname();
  	printf("restarting to %s\n", appname);
+diff --git a/fpga_io.h b/fpga_io.h
+index b912439..0b761e5 100644
+--- a/fpga_io.h
++++ b/fpga_io.h
+@@ -14,6 +14,7 @@ uint16_t fpga_spi(uint16_t word);
+ uint16_t fpga_spi_fast(uint16_t word);
+ 
+ void fpga_spi_fast_block_write(const uint16_t *buf, uint32_t length);
++uint32_t fpga_fastload_write(const uint8_t *buf, uint32_t len);
+ void fpga_spi_fast_block_read(uint16_t *buf, uint32_t length);
+ void fpga_spi_fast_block_write_8(const uint8_t *buf, uint32_t length);
+ void fpga_spi_fast_block_read_8(uint8_t *buf, uint32_t length);
 diff --git a/input.cpp b/input.cpp
 index adf4cf0..feddea8 100644
 --- a/input.cpp
@@ -1373,7 +1445,7 @@ index 0e617b2..a9e0606 100644
  #endif
  	return 0;
 diff --git a/menu.cpp b/menu.cpp
-index 0dcaf21..a35d2e0 100644
+index 34de726..3ab01d9 100644
 --- a/menu.cpp
 +++ b/menu.cpp
 @@ -71,6 +71,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
@@ -1921,7 +1993,7 @@ index 69e6f5c..1a77a1c 100644
  }
  
 diff --git a/support/arcade/mra_loader.cpp b/support/arcade/mra_loader.cpp
-index cc72731..3894ac7 100644
+index 8546db9..8cb9968 100644
 --- a/support/arcade/mra_loader.cpp
 +++ b/support/arcade/mra_loader.cpp
 @@ -11,6 +11,7 @@
@@ -1974,7 +2046,7 @@ index cc72731..3894ac7 100644
  		else if (inside_mgl && !mgl_from_mra && !strcasecmp(node->tag, "option"))
  		{
  			if (mgl.opt_count < MGL_MAX_OPTIONS)
-@@ -1490,6 +1526,37 @@ mgl_struct* mgl_get()
+@@ -1492,6 +1528,37 @@ mgl_struct* mgl_get()
  	return &mgl;
  }
  
@@ -2037,7 +2109,7 @@ index ad5c0ff..dbc210a 100644
  
  #endif
 diff --git a/user_io.cpp b/user_io.cpp
-index e858ca5..cc33dc3 100644
+index a4e6d55..405da5a 100644
 --- a/user_io.cpp
 +++ b/user_io.cpp
 @@ -42,6 +42,7 @@
@@ -2058,7 +2130,7 @@ index e858ca5..cc33dc3 100644
  	cfg_parse();
  	cfg_print();
  	while (cfg.waitmount[0] && !is_menu())
-@@ -1373,7 +1377,7 @@ void user_io_init(const char *path, const char *xml)
+@@ -1391,7 +1395,7 @@ void user_io_init(const char *path, const char *xml)
  	}
  
  	const char *main = getFullPath(cfg.main);
@@ -2067,7 +2139,7 @@ index e858ca5..cc33dc3 100644
  	{
  		printf("Current exec is %s, core requires exec %s\n", getappname(), main);
  		app_restart(path, xml, main);
-@@ -1464,6 +1468,8 @@ void user_io_init(const char *path, const char *xml)
+@@ -1482,6 +1486,8 @@ void user_io_init(const char *path, const char *xml)
  					memset(cur_status, 0, sizeof(cur_status));
  				}
  
@@ -2076,8 +2148,41 @@ index e858ca5..cc33dc3 100644
  				if (xml && isXmlName(xml) == 2) mgl_apply_options(config_found);
  				user_io_status_set("[0]", 1);
  			}
+@@ -2008,11 +2014,31 @@ void user_io_set_download(unsigned char enable, int addr)
+ 	DisableFpga();
+ }
+ 
++// Coreshell's fastload core patch: this core is the patched one it launched (its path in /tmp/fastload.ok)
++static int fastload_core()
++{
++	static int is = -1;
++	if (is < 0)
++	{
++		char want[1024] = {}, a[PATH_MAX], b[PATH_MAX];
++		FILE *f = fopen("/tmp/fastload.ok", "r");
++		if (f)
++		{
++			if (fgets(want, sizeof(want), f)) want[strcspn(want, "\r\n")] = 0;
++			fclose(f);
++		}
++		is = want[0] && realpath(want, a) && realpath(rbf_path, b) && !strcmp(a, b);
++		if (is) printf("fastload: %s is patched, files go through the bridge\n", rbf_path);
++	}
++	return is;
++}
++
+ void user_io_file_tx_data(const uint8_t *addr, uint32_t len)
+ {
+ 	EnableFpga();
+ 	spi8(FIO_FILE_TX_DAT);
+-	spi_write(addr, len, fio_size);
++	uint32_t fast = (fio_size && fastload_core()) ? fpga_fastload_write(addr, len) : 0;   // the bridge
++	spi_write(addr + fast, len - fast, fio_size);
+ 	DisableFpga();
+ }
+ 
 diff --git a/video.cpp b/video.cpp
-index 5f974ae..6751fc0 100644
+index 809193c..a43c7fd 100644
 --- a/video.cpp
 +++ b/video.cpp
 @@ -3558,10 +3558,85 @@ void video_mode_adjust(bool force)
