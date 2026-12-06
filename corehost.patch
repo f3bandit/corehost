@@ -1219,7 +1219,7 @@ index 0000000..d710cd1
 +int corehost_loading(const char *title, const char *text, int cur, int max);   // menu.cpp ProgressMessage: the frontend draws it
 +int corehost_saving(int on);                     // smc_shim.cpp leave_game: the frontend's Saving card
 diff --git a/fpga_io.cpp b/fpga_io.cpp
-index 018280d..38c4bba 100644
+index 018280d..1d2d382 100644
 --- a/fpga_io.cpp
 +++ b/fpga_io.cpp
 @@ -8,8 +8,11 @@
@@ -1294,7 +1294,7 @@ index 018280d..38c4bba 100644
  	smc_shim_leave_game();   // Super MemCard: the game's own save written first (its core saves when the OSD opens)
  	OsdDisable();
  	static char path[1024];
-@@ -537,6 +591,67 @@ void inline fpga_gpo_write(uint32_t value)
+@@ -537,6 +591,70 @@ void inline fpga_gpo_write(uint32_t value)
  #define fpga_gpo_read() gpo_copy //readl((void*)(SOCFPGA_MGR_ADDRESS + 0x10))
  #define fpga_gpi_read() (int)readl((void*)(SOCFPGA_MGR_ADDRESS + 0x14))
  
@@ -1355,6 +1355,9 @@ index 018280d..38c4bba 100644
 +			break;
 +		}
 +	}
++	// and hps_io's acknowledge of the last word down again, as fpga_spi ends every word: the next word sent the
++	// usual way must not take that acknowledge for its own
++	for (int i = 0; (fpga_gpi_read() & (1 << 17)) && i < 2000000; i++) {}
 +	fpga_gpo_write(gpo);
 +	return n;
 +}
@@ -1362,7 +1365,7 @@ index 018280d..38c4bba 100644
  void fpga_core_write(uint32_t offset, uint32_t value)
  {
  	if (offset <= 0x1FFFFF) writel(value, (void*)(SOCFPGA_LWFPGASLAVES_ADDRESS + (offset & ~3)));
-@@ -633,6 +748,11 @@ char *getappname()
+@@ -633,6 +751,11 @@ char *getappname()
  	sprintf(path, "/proc/%d/exe", getpid());
  	readlink(path, dest, PATH_MAX);
  
@@ -1374,7 +1377,7 @@ index 018280d..38c4bba 100644
  	return dest;
  }
  
-@@ -645,6 +765,7 @@ void app_restart(const char *path, const char *xml, const char *exe)
+@@ -645,6 +768,7 @@ void app_restart(const char *path, const char *xml, const char *exe)
  	input_uinp_destroy();
  
  	offload_stop();
