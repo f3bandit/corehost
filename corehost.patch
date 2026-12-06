@@ -1219,7 +1219,7 @@ index 0000000..d710cd1
 +int corehost_loading(const char *title, const char *text, int cur, int max);   // menu.cpp ProgressMessage: the frontend draws it
 +int corehost_saving(int on);                     // smc_shim.cpp leave_game: the frontend's Saving card
 diff --git a/fpga_io.cpp b/fpga_io.cpp
-index 018280d..3240223 100644
+index 018280d..38c4bba 100644
 --- a/fpga_io.cpp
 +++ b/fpga_io.cpp
 @@ -8,8 +8,11 @@
@@ -1294,7 +1294,7 @@ index 018280d..3240223 100644
  	smc_shim_leave_game();   // Super MemCard: the game's own save written first (its core saves when the OSD opens)
  	OsdDisable();
  	static char path[1024];
-@@ -537,6 +591,59 @@ void inline fpga_gpo_write(uint32_t value)
+@@ -537,6 +591,67 @@ void inline fpga_gpo_write(uint32_t value)
  #define fpga_gpo_read() gpo_copy //readl((void*)(SOCFPGA_MGR_ADDRESS + 0x10))
  #define fpga_gpi_read() (int)readl((void*)(SOCFPGA_MGR_ADDRESS + 0x14))
  
@@ -1315,10 +1315,11 @@ index 018280d..3240223 100644
 +	return 0;
 +}
 +
-+uint32_t fpga_fastload_write(const uint8_t *buf, uint32_t len)
++uint32_t fpga_fastload_write(const uint8_t *buf, uint32_t len, int wide)
 +{
 +	static int answers = -1;   // this core (Main starts again for every core): -1 not asked yet, 0 no, 1 yes
-+	uint32_t n = len & ~3u;
++	// wide: 16-bit words, two to a bridge write; else bytes, each a word as spi_b sends it (high byte 0)
++	uint32_t n = wide ? len & ~3u : len & ~1u;
 +	if (!n || !answers) return 0;
 +	uint32_t gpo = fpga_gpo_read() & ~(1 << 17);   // strobe low (as fpga_spi leaves it)
 +	// the block must follow GPO 21 both ways before the bridge is touched (the first time; then on is enough)
@@ -1332,11 +1333,18 @@ index 018280d..3240223 100644
 +	}
 +	answers = 1;
 +	volatile uint32_t *lw = (volatile uint32_t *)(SOCFPGA_LWFPGASLAVES_ADDRESS);
-+	for (uint32_t k = 0; k < n; k += 4)
++	if (wide)
 +	{
-+		uint32_t w;
-+		memcpy(&w, buf + k, 4);
-+		writel(w, (void*)lw);
++		for (uint32_t k = 0; k < n; k += 4)
++		{
++			uint32_t w;
++			memcpy(&w, buf + k, 4);
++			writel(w, (void*)lw);
++		}
++	}
++	else
++	{
++		for (uint32_t k = 0; k < n; k += 2) writel(buf[k] | ((uint32_t)buf[k + 1] << 16), (void*)lw);
 +	}
 +	__asm__ volatile("dsb" ::: "memory");   // every write answered: the last word is in the block
 +	for (int i = 0; !(fpga_gpi_read() & FASTLOAD_IDLE); i++)
@@ -1354,7 +1362,7 @@ index 018280d..3240223 100644
  void fpga_core_write(uint32_t offset, uint32_t value)
  {
  	if (offset <= 0x1FFFFF) writel(value, (void*)(SOCFPGA_LWFPGASLAVES_ADDRESS + (offset & ~3)));
-@@ -633,6 +740,11 @@ char *getappname()
+@@ -633,6 +748,11 @@ char *getappname()
  	sprintf(path, "/proc/%d/exe", getpid());
  	readlink(path, dest, PATH_MAX);
  
@@ -1366,7 +1374,7 @@ index 018280d..3240223 100644
  	return dest;
  }
  
-@@ -645,6 +757,7 @@ void app_restart(const char *path, const char *xml, const char *exe)
+@@ -645,6 +765,7 @@ void app_restart(const char *path, const char *xml, const char *exe)
  	input_uinp_destroy();
  
  	offload_stop();
@@ -1375,14 +1383,14 @@ index 018280d..3240223 100644
  	const char *appname = exe ? exe : getappname();
  	printf("restarting to %s\n", appname);
 diff --git a/fpga_io.h b/fpga_io.h
-index b912439..0b761e5 100644
+index b912439..6c6b4ed 100644
 --- a/fpga_io.h
 +++ b/fpga_io.h
 @@ -14,6 +14,7 @@ uint16_t fpga_spi(uint16_t word);
  uint16_t fpga_spi_fast(uint16_t word);
  
  void fpga_spi_fast_block_write(const uint16_t *buf, uint32_t length);
-+uint32_t fpga_fastload_write(const uint8_t *buf, uint32_t len);
++uint32_t fpga_fastload_write(const uint8_t *buf, uint32_t len, int wide);
  void fpga_spi_fast_block_read(uint16_t *buf, uint32_t length);
  void fpga_spi_fast_block_write_8(const uint8_t *buf, uint32_t length);
  void fpga_spi_fast_block_read_8(uint8_t *buf, uint32_t length);
@@ -2108,8 +2116,35 @@ index ad5c0ff..dbc210a 100644
  void mgl_apply_options(int config_found);
  
  #endif
+diff --git a/support/neogeo/neogeo_loader.cpp b/support/neogeo/neogeo_loader.cpp
+index cc586eb..73df401 100644
+--- a/support/neogeo/neogeo_loader.cpp
++++ b/support/neogeo/neogeo_loader.cpp
+@@ -168,11 +168,11 @@ static uint32_t neogeo_file_tx(const char* path, const char* name, uint8_t neo_f
+ 
+ 		if (neo_file_type == NEO_FILE_RAW)
+ 		{
+-			spi_write(buf, chunk, 1);
++			user_io_file_tx_write(buf, chunk, 1);
+ 		}
+ 		else if (neo_file_type == NEO_FILE_8BIT)
+ 		{
+-			spi_write(buf, chunk, 0);
++			user_io_file_tx_write(buf, chunk, 0);
+ 		}
+ 		else
+ 		{
+@@ -183,7 +183,7 @@ static uint32_t neogeo_file_tx(const char* path, const char* name, uint8_t neo_f
+ 				else spr_convert((uint16_t*)buf, (uint16_t*)buf_out, sizeof(buf_out)/2);
+ 			}
+ 
+-			spi_write(buf_out, chunk, 1);
++			user_io_file_tx_write(buf_out, chunk, 1);
+ 		}
+ 
+ 		DisableFpga();
 diff --git a/user_io.cpp b/user_io.cpp
-index a4e6d55..405da5a 100644
+index a4e6d55..61375c4 100644
 --- a/user_io.cpp
 +++ b/user_io.cpp
 @@ -42,6 +42,7 @@
@@ -2148,7 +2183,7 @@ index a4e6d55..405da5a 100644
  				if (xml && isXmlName(xml) == 2) mgl_apply_options(config_found);
  				user_io_status_set("[0]", 1);
  			}
-@@ -2008,11 +2014,31 @@ void user_io_set_download(unsigned char enable, int addr)
+@@ -2008,11 +2014,37 @@ void user_io_set_download(unsigned char enable, int addr)
  	DisableFpga();
  }
  
@@ -2171,16 +2206,34 @@ index a4e6d55..405da5a 100644
 +	return is;
 +}
 +
++// a file's data after FIO_FILE_TX_DAT (FPGA enabled): through the bridge for Coreshell's patched core, else spi_write
++void user_io_file_tx_write(const uint8_t *addr, uint32_t len, int wide)
++{
++	uint32_t fast = fastload_core() ? fpga_fastload_write(addr, len, wide) : 0;
++	spi_write(addr + fast, len - fast, wide);
++}
++
  void user_io_file_tx_data(const uint8_t *addr, uint32_t len)
  {
  	EnableFpga();
  	spi8(FIO_FILE_TX_DAT);
 -	spi_write(addr, len, fio_size);
-+	uint32_t fast = (fio_size && fastload_core()) ? fpga_fastload_write(addr, len) : 0;   // the bridge
-+	spi_write(addr + fast, len - fast, fio_size);
++	user_io_file_tx_write(addr, len, fio_size);
  	DisableFpga();
  }
  
+diff --git a/user_io.h b/user_io.h
+index 1cfd66c..258bcc6 100644
+--- a/user_io.h
++++ b/user_io.h
+@@ -240,6 +240,7 @@ void user_io_set_index(unsigned char index);
+ void user_io_set_aindex(uint16_t index);
+ void user_io_set_download(unsigned char enable, int addr = 0);
+ void user_io_file_tx_data(const uint8_t *addr, uint32_t len);
++void user_io_file_tx_write(const uint8_t *addr, uint32_t len, int wide);
+ void user_io_set_upload(unsigned char enable, int addr = 0);
+ void user_io_file_rx_data(uint8_t *addr, uint32_t len);
+ void user_io_file_info(const char *ext);
 diff --git a/video.cpp b/video.cpp
 index 809193c..a43c7fd 100644
 --- a/video.cpp

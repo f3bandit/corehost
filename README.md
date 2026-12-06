@@ -112,8 +112,8 @@ A core Coreshell launched with its fast-load patch (Coreshell's `corepatch/`, `/
 file) gets the data of its files (ROMs) through the HPS lightweight bridge instead of the GPIO handshake: about three
 times faster (an 8 MB SNES game, 6.2 s → 1.9 s). The core's own loader receives the same words, the same way. corehost
 uses the bridge only for that file, and only after the core shows on GPI 25 that it has the patch; any other core, or
-a patched core that doesn't answer, loads the usual way. Same code as Phosphor's Main (`user_io_file_tx_data`,
-`fpga_fastload_write`).
+a patched core that doesn't answer, loads the usual way. Same code as Phosphor's Main (`user_io_file_tx_write`,
+used by every FIO file write and NeoGeo's loader; `fpga_fastload_write`, 16-bit and 8-bit cores).
 
 ## Which Main runs
 
